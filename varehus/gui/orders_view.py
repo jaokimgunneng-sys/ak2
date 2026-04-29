@@ -1,11 +1,10 @@
-"""Visning av ordrer med detaljpanel og faktura-generering."""
+"""Visning av ordrer med detaljpanel, faktura-generering og paginering."""
 
 import tkinter as tk
 import customtkinter as ctk
 import threading
 import subprocess
 import sys
-from pathlib import Path
 
 from backend.services.order_service import (
     get_all_orders,
@@ -14,11 +13,15 @@ from backend.services.order_service import (
     get_saved_invoice_number,
 )
 
+PAGE_SIZE = 50  # Antall ordrer per side
+
 
 class OrdersView(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, fg_color="transparent")
-        self._orders: list[dict] = []
+        self._all_orders: list[dict] = []
+        self._filtered_orders: list[dict] = []
+        self._current_page: int = 0
         self._selected_ordrenr: int | None = None
         self._build()
         self._load()
@@ -26,15 +29,15 @@ class OrdersView(ctk.CTkFrame):
     # ── Layout ─────────────────────────────────────────────────────────
 
     def _build(self):
-        # Todelt layout: venstre liste / høyre detaljer
         self.grid_columnconfigure(0, weight=2)
         self.grid_columnconfigure(1, weight=3)
         self.grid_rowconfigure(0, weight=1)
 
-        # ── Venstre panel: ordreliste ──
+        # ── Venstre panel ──
         left = ctk.CTkFrame(self, corner_radius=10)
         left.grid(row=0, column=0, sticky="nsew", padx=(16, 6), pady=16)
         left.grid_rowconfigure(1, weight=1)
+        left.grid_columnconfigure(0, weight=1)
 
         top_left = ctk.CTkFrame(left, fg_color="transparent")
         top_left.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 6))
@@ -47,17 +50,17 @@ class OrdersView(ctk.CTkFrame):
         ).grid(row=0, column=0, sticky="w")
 
         self._search_var = tk.StringVar()
-        self._search_var.trace_add("write", lambda *_: self._filter())
+        self._search_var.trace_add("write", lambda *_: self._on_search())
         ctk.CTkEntry(
             top_left,
             textvariable=self._search_var,
-            placeholder_text="🔍 Søk …",
+            placeholder_text="🔍 Søk på ordrenr eller navn …",
             height=30,
         ).grid(row=1, column=0, sticky="ew", pady=(4, 0))
 
-        # Kolonne-header for ordrelisten
+        # Kolonne-header
         hdr = ctk.CTkFrame(left, fg_color="#1a1a2e", corner_radius=6)
-        hdr.grid(row=0, column=0, sticky="ew", padx=12, pady=(52, 0))
+        hdr.grid(row=0, column=0, sticky="ew", padx=12, pady=(88, 0))
         for txt, w in [("OrdreNr", 80), ("Dato", 90), ("Kunde", 140), ("Fakt.", 60)]:
             ctk.CTkLabel(
                 hdr, text=txt,
@@ -66,14 +69,36 @@ class OrdersView(ctk.CTkFrame):
             ).pack(side="left", padx=6, pady=4)
 
         self._order_scroll = ctk.CTkScrollableFrame(left, corner_radius=6)
-        self._order_scroll.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 12))
-        left.grid_rowconfigure(1, weight=1)
-        left.grid_columnconfigure(0, weight=1)
+        self._order_scroll.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 4))
+
+        # ── Paginering ──
+        page_frame = ctk.CTkFrame(left, fg_color="transparent")
+        page_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 4))
+        page_frame.grid_columnconfigure(1, weight=1)
+
+        self._prev_btn = ctk.CTkButton(
+            page_frame, text="◀ Forrige", width=90, height=28,
+            font=ctk.CTkFont(size=11),
+            command=self._prev_page,
+        )
+        self._prev_btn.grid(row=0, column=0, padx=(0, 4))
+
+        self._page_lbl = ctk.CTkLabel(
+            page_frame, text="", font=ctk.CTkFont(size=11), text_color="gray50"
+        )
+        self._page_lbl.grid(row=0, column=1)
+
+        self._next_btn = ctk.CTkButton(
+            page_frame, text="Neste ▶", width=90, height=28,
+            font=ctk.CTkFont(size=11),
+            command=self._next_page,
+        )
+        self._next_btn.grid(row=0, column=2, padx=(4, 0))
 
         self._status_lbl = ctk.CTkLabel(
             left, text="", font=ctk.CTkFont(size=11), text_color="gray50"
         )
-        self._status_lbl.grid(row=2, column=0, pady=(0, 8))
+        self._status_lbl.grid(row=3, column=0, pady=(0, 8))
 
         # ── Høyre panel: detaljer ──
         self._detail_panel = ctk.CTkFrame(self, corner_radius=10)
@@ -98,21 +123,55 @@ class OrdersView(ctk.CTkFrame):
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self):
-        self._orders = get_all_orders()
-        self.after(0, lambda: self._render_list(self._orders))
+        self._all_orders = get_all_orders()
+        self._filtered_orders = self._all_orders
+        self.after(0, self._refresh_page)
         self.after(0, lambda: self._status_lbl.configure(
-            text=f"{len(self._orders)} ordrer"
+            text=f"{len(self._all_orders)} ordrer totalt"
         ))
 
-    def _filter(self):
+    def _on_search(self):
         term = self._search_var.get().lower()
-        filtered = [
-            o for o in self._orders
-            if term in str(o.get("OrdreNr", ""))
-            or term in str(o.get("Fornavn", "")).lower()
-            or term in str(o.get("Etternavn", "")).lower()
-        ]
-        self._render_list(filtered)
+        if term:
+            self._filtered_orders = [
+                o for o in self._all_orders
+                if term in str(o.get("OrdreNr", ""))
+                or term in str(o.get("Fornavn", "")).lower()
+                or term in str(o.get("Etternavn", "")).lower()
+            ]
+        else:
+            self._filtered_orders = self._all_orders
+        self._current_page = 0
+        self._refresh_page()
+
+    # ── Paginering ─────────────────────────────────────────────────────
+
+    def _total_pages(self) -> int:
+        return max(1, (len(self._filtered_orders) + PAGE_SIZE - 1) // PAGE_SIZE)
+
+    def _prev_page(self):
+        if self._current_page > 0:
+            self._current_page -= 1
+            self._refresh_page()
+
+    def _next_page(self):
+        if self._current_page < self._total_pages() - 1:
+            self._current_page += 1
+            self._refresh_page()
+
+    def _refresh_page(self):
+        total = self._total_pages()
+        start = self._current_page * PAGE_SIZE
+        end = start + PAGE_SIZE
+        side_orders = self._filtered_orders[start:end]
+
+        self._page_lbl.configure(
+            text=f"Side {self._current_page + 1} av {total}  "
+                 f"({len(self._filtered_orders)} ordrer)"
+        )
+        self._prev_btn.configure(state="normal" if self._current_page > 0 else "disabled")
+        self._next_btn.configure(state="normal" if self._current_page < total - 1 else "disabled")
+        self._render_list(side_orders)
 
     def _render_list(self, orders: list[dict]):
         for child in self._order_scroll.winfo_children():
@@ -137,7 +196,7 @@ class OrdersView(ctk.CTkFrame):
             if hasattr(dato, "strftime"):
                 dato = dato.strftime("%d.%m.%Y")
 
-            navn = f"{order.get('Fornavn','')} {order.get('Etternavn','')}"
+            navn = f"{order.get('Fornavn', '')} {order.get('Etternavn', '')}"
             har_fak = "✓" if order.get("FakturaNr") else "–"
 
             for txt, w in [
@@ -162,13 +221,9 @@ class OrdersView(ctk.CTkFrame):
         self._selected_ordrenr = ordrenr
         for w in self._detail_panel.winfo_children():
             w.destroy()
-
         ctk.CTkLabel(
-            self._detail_panel,
-            text="Laster …",
-            text_color="gray50",
+            self._detail_panel, text="Laster …", text_color="gray50",
         ).place(relx=0.5, rely=0.5, anchor="center")
-
         threading.Thread(
             target=lambda: self._load_detail(ordrenr), daemon=True
         ).start()
@@ -193,7 +248,6 @@ class OrdersView(ctk.CTkFrame):
         scroll = ctk.CTkScrollableFrame(p, fg_color="transparent")
         scroll.pack(fill="both", expand=True, padx=14, pady=14)
 
-        # Overskrift
         oi = summary["order_info"]
         ctk.CTkLabel(
             scroll,
@@ -201,13 +255,12 @@ class OrdersView(ctk.CTkFrame):
             font=ctk.CTkFont(family="Georgia", size=20, weight="bold"),
         ).pack(anchor="w", pady=(0, 4))
 
-        # Datoinformasjon
         dato_frame = ctk.CTkFrame(scroll, corner_radius=8)
         dato_frame.pack(fill="x", pady=(0, 10))
         for label, val in [
-            ("Ordredato",  oi["OrdreDato"]),
-            ("Sendt dato", oi["SendtDato"] or "–"),
-            ("Betalt dato",oi["BetaltDato"] or "–"),
+            ("Ordredato",   oi["OrdreDato"]),
+            ("Sendt dato",  oi["SendtDato"] or "–"),
+            ("Betalt dato", oi["BetaltDato"] or "–"),
         ]:
             d_row = ctk.CTkFrame(dato_frame, fg_color="transparent")
             d_row.pack(fill="x", padx=10, pady=2)
@@ -219,12 +272,9 @@ class OrdersView(ctk.CTkFrame):
             ctk.CTkLabel(d_row, text=str(v), anchor="w",
                          font=ctk.CTkFont(size=12)).pack(side="left")
 
-        # Kundeinformasjon
         ci = summary["customer_info"]
-        ctk.CTkLabel(
-            scroll, text="Kunde",
-            font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", pady=(6, 2))
+        ctk.CTkLabel(scroll, text="Kunde",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", pady=(6, 2))
         kunde_frame = ctk.CTkFrame(scroll, corner_radius=8)
         kunde_frame.pack(fill="x", pady=(0, 10))
         poststed = ci.get("Poststed") or ""
@@ -234,24 +284,17 @@ class OrdersView(ctk.CTkFrame):
             ci["Adresse"],
             f"{ci['PostNr']} {poststed}",
         ]:
-            ctk.CTkLabel(
-                kunde_frame, text=txt, anchor="w",
-                font=ctk.CTkFont(size=12),
-            ).pack(fill="x", padx=10, pady=2)
+            ctk.CTkLabel(kunde_frame, text=txt, anchor="w",
+                         font=ctk.CTkFont(size=12)).pack(fill="x", padx=10, pady=2)
 
-        # Ordrelinjer
-        ctk.CTkLabel(
-            scroll, text="Varelinjer",
-            font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", pady=(6, 2))
-
+        ctk.CTkLabel(scroll, text="Varelinjer",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", pady=(6, 2))
         lines_frame = ctk.CTkFrame(scroll, corner_radius=8)
         lines_frame.pack(fill="x", pady=(0, 10))
 
-        # Header
         hdr = ctk.CTkFrame(lines_frame, fg_color="#1a1a2e", corner_radius=6)
         hdr.pack(fill="x", padx=4, pady=(4, 2))
-        for txt, w in [("VNr",60),("Betegnelse",200),("Ant",40),("Pris",70),("Sum",80)]:
+        for txt, w in [("VNr", 60), ("Betegnelse", 200), ("Ant", 40), ("Pris", 70), ("Sum", 80)]:
             ctk.CTkLabel(hdr, text=txt, width=w, anchor="w",
                          font=ctk.CTkFont(size=11, weight="bold")).pack(side="left", padx=4, pady=3)
 
@@ -260,16 +303,15 @@ class OrdersView(ctk.CTkFrame):
             lr = ctk.CTkFrame(lines_frame, fg_color=bg, corner_radius=4)
             lr.pack(fill="x", padx=4, pady=1)
             for txt, w in [
-                (str(line["VNr"]),           60),
-                (str(line["Betegnelse"])[:25],200),
-                (str(line["Antall"]),          40),
-                (f"{float(line['PrisPrEnhet']):.2f}", 70),
-                (f"{float(line['LinjeTotal']):.2f}", 80),
+                (str(line["VNr"]),                    60),
+                (str(line["Betegnelse"])[:25],        200),
+                (str(line["Antall"]),                  40),
+                (f"{float(line['PrisPrEnhet']):.2f}",  70),
+                (f"{float(line['LinjeTotal']):.2f}",   80),
             ]:
                 ctk.CTkLabel(lr, text=txt, width=w, anchor="w",
                              font=ctk.CTkFont(size=11)).pack(side="left", padx=4, pady=3)
 
-        # Totalsum
         t = summary["totals"]
         tot_frame = ctk.CTkFrame(scroll, corner_radius=8)
         tot_frame.pack(fill="x", pady=(0, 10))
@@ -286,15 +328,12 @@ class OrdersView(ctk.CTkFrame):
             ctk.CTkLabel(r, text=val, anchor="e",
                          font=ctk.CTkFont(size=12, weight=weight)).pack(side="right")
 
-        # Faktura-knapp
         existing_fak = get_saved_invoice_number(ordrenr)
         btn_text = (f"📄  Vis faktura ({existing_fak})" if existing_fak
                     else "📄  Generer faktura (PDF)")
 
         self._fak_btn = ctk.CTkButton(
-            scroll,
-            text=btn_text,
-            height=40,
+            scroll, text=btn_text, height=40,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=lambda: self._generate_invoice(ordrenr),
         )
@@ -310,16 +349,14 @@ class OrdersView(ctk.CTkFrame):
     def _generate_invoice(self, ordrenr: int):
         self._fak_btn.configure(state="disabled", text="Genererer …")
         self._fak_status.configure(text="")
-        threading.Thread(
-            target=lambda: self._do_invoice(ordrenr), daemon=True
-        ).start()
+        threading.Thread(target=lambda: self._do_invoice(ordrenr), daemon=True).start()
 
     def _do_invoice(self, ordrenr: int):
         pdf_path = create_invoice_pdf(ordrenr)
         if pdf_path:
             self.after(0, lambda: self._invoice_done(pdf_path, ordrenr))
         else:
-            self.after(0, lambda: self._invoice_error())
+            self.after(0, self._invoice_error)
 
     def _invoice_done(self, pdf_path: str, ordrenr: int):
         fak_nr = get_saved_invoice_number(ordrenr) or "ukjent"
@@ -341,7 +378,6 @@ class OrdersView(ctk.CTkFrame):
 
     @staticmethod
     def _open_pdf(path: str):
-        """Åpner PDF med standard PDF-leser på plattformen."""
         try:
             if sys.platform == "win32":
                 import os

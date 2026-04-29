@@ -47,7 +47,7 @@ def get_all_orders() -> list[dict]:
         FROM ordre o
         JOIN kunde k ON o.KNr = k.KNr
         ORDER BY o.OrdreDato DESC, o.OrdreNr DESC
-        LIMIT 200
+        
     """
     return fetch_all(query)
 
