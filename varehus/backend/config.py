@@ -11,7 +11,7 @@ from pathlib import Path
 DB_CONFIG = {
     "host": "localhost",
     "user": "root",
-    "password": "Qwerty123",
+    "password": "freebandzforever56",
     "database": "varehusdb",
 }
 

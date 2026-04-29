@@ -3,7 +3,7 @@
 import customtkinter as ctk
 from datetime import datetime
 
-
+#─ Beskrivelse ─────────────────────────────────────────────────────
 class HomeView(ctk.CTkFrame):
     def __init__(self, parent, callbacks: dict):
         super().__init__(parent, fg_color="transparent")
@@ -19,6 +19,7 @@ class HomeView(ctk.CTkFrame):
             center,
             text="Lager- og ordresystem",
             font=ctk.CTkFont(family="Georgia", size=34, weight="bold"),
+            text_color=("gray10", "gray90"),
         ).pack(pady=(0, 6))
 
         ctk.CTkLabel(

@@ -43,6 +43,7 @@ class CustomersView(ctk.CTkFrame):
             top,
             text="👤  Kunder  (via Stored Procedure)",
             font=ctk.CTkFont(family="Georgia", size=20, weight="bold"),
+            text_color=("gray10", "gray90"),
         ).grid(row=0, column=0, sticky="w")
 
         ctk.CTkLabel(
@@ -62,12 +63,13 @@ class CustomersView(ctk.CTkFrame):
         ).grid(row=2, column=0, sticky="ew", pady=(6, 0))
 
         # Kolonne-header
-        hdr = ctk.CTkFrame(left, fg_color="#1a1a2e", corner_radius=6)
+        hdr = ctk.CTkFrame(left, fg_color=("#1a1a2e", "#1a1a2e"), corner_radius=6)
         hdr.grid(row=0, column=0, sticky="ew", padx=12, pady=(88, 0))
         for txt, w in [("KNr", 70), ("Fornavn", 120), ("Etternavn", 130),
                         ("Adresse", 200), ("PostNr", 70)]:
             ctk.CTkLabel(hdr, text=txt, width=w, anchor="w",
-                         font=ctk.CTkFont(size=11, weight="bold")).pack(
+                         font=ctk.CTkFont(size=11, weight="bold"),
+                         text_color="white").pack(
                 side="left", padx=6, pady=4
             )
 
@@ -89,6 +91,7 @@ class CustomersView(ctk.CTkFrame):
             parent,
             text="Administrer kunder",
             font=ctk.CTkFont(family="Georgia", size=16, weight="bold"),
+            text_color=("gray10", "gray90"),
         ).pack(padx=16, pady=(16, 4), anchor="w")
 
         # ── Legg til ──
@@ -98,6 +101,7 @@ class CustomersView(ctk.CTkFrame):
         ctk.CTkLabel(
             add_box, text="Legg til ny kunde",
             font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=("gray10", "gray90"),
         ).pack(padx=12, pady=(10, 6), anchor="w")
 
         fields = [
@@ -133,6 +137,7 @@ class CustomersView(ctk.CTkFrame):
         ctk.CTkLabel(
             del_box, text="Slett kunde",
             font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=("gray10", "gray90"),
         ).pack(padx=12, pady=(10, 6), anchor="w")
 
         self._del_entry = ctk.CTkEntry(
@@ -193,11 +198,18 @@ class CustomersView(ctk.CTkFrame):
             return
 
         for i, c in enumerate(customers):
-            bg = "#2b2b2b" if i % 2 == 0 else "#242424"
+            # Tilpasser seg etter lyst og mørkt tema:
+            if i % 2 == 0:
+                bg = ("#f0f0f0", "#2b2b2b")
+            else:
+                bg = ("#e6e6e6", "#242424")
+
             row = ctk.CTkFrame(
-                self._list_scroll, fg_color=bg, corner_radius=5
+                self._list_scroll,
+                fg_color=bg,
+                corner_radius=6,
             )
-            row.pack(fill="x", pady=1)
+            row.pack(fill="x", pady=2)
 
             for txt, w in [
                 (str(c.get("KNr", "")),       70),
@@ -209,6 +221,7 @@ class CustomersView(ctk.CTkFrame):
                 ctk.CTkLabel(
                     row, text=txt, width=w, anchor="w",
                     font=ctk.CTkFont(size=11),
+                    text_color=("gray10", "gray90"),
                 ).pack(side="left", padx=6, pady=4)
 
     # ── Handlinger ─────────────────────────────────────────────────────

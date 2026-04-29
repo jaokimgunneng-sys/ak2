@@ -26,10 +26,15 @@ class MainWindow(ctk.CTk):
         self.grid_rowconfigure(0, weight=1)
 
         self._active_btn: ctk.CTkButton | None = None
+    
+    #Legger til mørkt tema og bygger opp GUI-strukturen
+        self._theme_mode = "dark"
+        ctk.set_appearance_mode(self._theme_mode)
         self._build_sidebar()
         self._build_content()
 
-        # Vis hjemvisning ved oppstart
+        # Vis hjemvisning ved oppstart og mulghet for mørkt tema
+        ctk.set_appearance_mode(self._theme_mode)
         self.show_home()
 
     # ── Sidebar ────────────────────────────────────────────────────────
@@ -86,16 +91,26 @@ class MainWindow(ctk.CTk):
             row=7, column=0, sticky="ew", padx=12, pady=8
         )
 
+        self.theme_button = ctk.CTkButton(
+            sidebar,
+            text="🌙 Dark Mode",
+            width=174,
+            height=36,
+            corner_radius=8,
+            command=self.toggle_theme,
+        )
+        self.theme_button.grid(row=8, column=0, padx=12, pady=(0, 10), sticky="w")
+
         # Bunninfo
         ctk.CTkLabel(
             sidebar,
             text="v1.0 · MySQL + CTk",
             font=ctk.CTkFont(size=10),
             text_color="gray50",
-        ).grid(row=8, column=0, pady=(0, 16), padx=20, sticky="w")
+        ).grid(row=9, column=0, pady=(0, 16), padx=20, sticky="w")
 
-    def _nav_click(self, command, button: ctk.CTkButton | None):
-        """Oppdaterer aktiv-markering og kaller visningskommandoen."""
+    def _set_active_button(self, index: int):
+        """Setter aktiv knapp basert på indeks (0=Hjem, 1=Varelager, 2=Ordrer, 3=Kunder)."""
         # Tilbakestill alle knapper
         for btn in self._nav_buttons:
             btn.configure(
@@ -103,18 +118,33 @@ class MainWindow(ctk.CTk):
                 text_color=("gray10", "gray90"),
                 font=ctk.CTkFont(size=13),
             )
+        
         # Marker valgt knapp
-        if button:
-            button.configure(
+        if 0 <= index < len(self._nav_buttons):
+            btn = self._nav_buttons[index]
+            btn.configure(
                 fg_color=("gray75", "gray30"),
                 text_color=("gray5", "white"),
                 font=ctk.CTkFont(size=13, weight="bold"),
             )
-            self._active_btn = button
+            self._active_btn = btn
+
+    def _nav_click(self, command, button: ctk.CTkButton | None):
+        """Oppdaterer aktiv-markering og kaller visningskommandoen."""
         command()
 
-    # ── Content-frame ──────────────────────────────────────────────────
+    #Knapp for å bytte mellom mørkt og lyst tema
+    def toggle_theme(self):
+        if self._theme_mode == "dark":
+            self._theme_mode = "light"
+            ctk.set_appearance_mode("light")
+            self.theme_button.configure(text="☀️ Light Mode")
+        else:
+            self._theme_mode = "dark"
+            ctk.set_appearance_mode("dark")
+            self.theme_button.configure(text="🌙 Dark Mode")
 
+    # ── Content-frame ───────────────────────────────────────────────
     def _build_content(self):
         self._content = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
         self._content.grid(row=0, column=1, sticky="nsew", padx=0, pady=0)
@@ -128,6 +158,7 @@ class MainWindow(ctk.CTk):
     # ── Visningsmetoder ────────────────────────────────────────────────
 
     def show_home(self):
+        self._set_active_button(0)  # ← Marker "Hjem" som aktiv
         self._clear_content()
         callbacks = {
             "inventory": self.show_inventory,
@@ -137,13 +168,16 @@ class MainWindow(ctk.CTk):
         HomeView(self._content, callbacks).grid(row=0, column=0, sticky="nsew")
 
     def show_inventory(self):
+        self._set_active_button(1)  # ← Marker "Varelager" som aktiv
         self._clear_content()
         InventoryView(self._content).grid(row=0, column=0, sticky="nsew")
 
     def show_orders(self):
+        self._set_active_button(2)  # ← Marker "Ordrer" som aktiv
         self._clear_content()
         OrdersView(self._content).grid(row=0, column=0, sticky="nsew")
 
     def show_customers(self):
+        self._set_active_button(3)  # ← Marker "Kunder" som aktiv
         self._clear_content()
         CustomersView(self._content).grid(row=0, column=0, sticky="nsew")

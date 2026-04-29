@@ -4,6 +4,7 @@ import tkinter as tk
 import customtkinter as ctk
 from backend.services.inventory_service import get_all_products
 
+#── Beskrivelse ─────────────────────────────────────────────────────
 
 class InventoryView(ctk.CTkFrame):
     def __init__(self, parent):
@@ -12,7 +13,7 @@ class InventoryView(ctk.CTkFrame):
         self._build()
         self._load()
 
-    # ── Layout ─────────────────────────────────────────────────────────
+#─ UI ─────────────────────────────────────────────────────────────
 
     def _build(self):
         # Topplinje
@@ -94,7 +95,12 @@ class InventoryView(ctk.CTkFrame):
             return
 
         for i, item in enumerate(items):
-            bg = "#2b2b2b" if i % 2 == 0 else "#242424"
+
+        # Tilpasser seg etter lyst og mørkt tema:
+            if i % 2 == 0:
+                bg = ("#f0f0f0", "#2b2b2b")  # lys grå i light, mørk grå i dark
+            else:
+                bg = ("#e6e6e6", "#242424")  # litt mørkere variant
             row = ctk.CTkFrame(
                 self._list_frame,
                 fg_color=bg,
