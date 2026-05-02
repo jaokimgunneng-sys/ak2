@@ -12,14 +12,14 @@ from gui.inventory_view import InventoryView
 from gui.orders_view import OrdersView
 from gui.customers_view import CustomersView
 
-
 class MainWindow(ctk.CTk):
     def __init__(self):
         super().__init__()
 
         self.title("Lager- og ordresystem")
         self.geometry("1280x760")
-        self.minsize(900, 600)
+        # Maksimerer vinduet etter at alt er klart (Windows)
+        self.after(100, lambda: self.state("zoomed"))
 
         self.grid_columnconfigure(0, weight=0)
         self.grid_columnconfigure(1, weight=1)

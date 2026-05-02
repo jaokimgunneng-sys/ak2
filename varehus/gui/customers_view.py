@@ -1,4 +1,4 @@
-"""Visning av kunder med legg-til og slett-funksjonalitet.
+"""Visning av kunder med legg-til, slett-funksjonalitet og paginering.
 
 OBS: Henting av kunder bruker Stored Procedure (GetAllCustomers),
 som påkrevd i oppgaveteksten.
@@ -15,10 +15,16 @@ from backend.services.customer_service import (
 )
 
 
+PAGE_SIZE = 50  # Antall kunder per side
+
+
 class CustomersView(ctk.CTkFrame):
     def __init__(self, parent):
         super().__init__(parent, fg_color="transparent")
-        self._customers: list[dict] = []
+        self._all_customers: list[dict] = []
+        self._filtered_customers: list[dict] = []
+        self._current_page: int = 0
+        self._search_after_id: str | None = None  # For debounced søk
         self._build()
         self._load()
 
@@ -54,7 +60,7 @@ class CustomersView(ctk.CTkFrame):
         ).grid(row=1, column=0, sticky="w")
 
         self._search_var = tk.StringVar()
-        self._search_var.trace_add("write", lambda *_: self._filter())
+        self._search_var.trace_add("write", lambda *_: self._on_search_changed())
         ctk.CTkEntry(
             top,
             textvariable=self._search_var,
@@ -76,10 +82,34 @@ class CustomersView(ctk.CTkFrame):
         self._list_scroll = ctk.CTkScrollableFrame(left, corner_radius=6)
         self._list_scroll.grid(row=1, column=0, sticky="nsew", padx=12, pady=(0, 4))
 
+        # ── Paginering ──
+        page_frame = ctk.CTkFrame(left, fg_color="transparent")
+        page_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=(0, 4))
+        page_frame.grid_columnconfigure(1, weight=1)
+
+        self._prev_btn = ctk.CTkButton(
+            page_frame, text="◀ Forrige", width=90, height=28,
+            font=ctk.CTkFont(size=11),
+            command=self._prev_page,
+        )
+        self._prev_btn.grid(row=0, column=0, padx=(0, 4))
+
+        self._page_lbl = ctk.CTkLabel(
+            page_frame, text="", font=ctk.CTkFont(size=11), text_color="gray50"
+        )
+        self._page_lbl.grid(row=0, column=1)
+
+        self._next_btn = ctk.CTkButton(
+            page_frame, text="Neste ▶", width=90, height=28,
+            font=ctk.CTkFont(size=11),
+            command=self._next_page,
+        )
+        self._next_btn.grid(row=0, column=2, padx=(4, 0))
+
         self._status_lbl = ctk.CTkLabel(
             left, text="", font=ctk.CTkFont(size=11), text_color="gray50"
         )
-        self._status_lbl.grid(row=2, column=0, pady=(0, 8))
+        self._status_lbl.grid(row=3, column=0, pady=(0, 8))
 
         # ── Høyre: skjema for legg til / slett ──
         right = ctk.CTkFrame(self, corner_radius=10)
@@ -169,21 +199,67 @@ class CustomersView(ctk.CTkFrame):
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def _fetch(self):
-        self._customers = get_all_customers()
-        self.after(0, lambda: self._render(self._customers))
-        self.after(0, lambda: self._status_lbl.configure(
-            text=f"{len(self._customers)} kunder (hentet med GetAllCustomers)"
-        ))
+        try:
+            self._all_customers = get_all_customers()
+            self._filtered_customers = self._all_customers
+            self.after(0, self._refresh_page)
+            self.after(0, lambda: self._status_lbl.configure(
+                text=f"{len(self._all_customers)} kunder (hentet med GetAllCustomers)"
+            ))
+        except Exception as e:
+            self.after(0, lambda: self._status_lbl.configure(
+                text=f"⚠️ Feil ved henting: {e}", text_color="#e94560"
+            ))
 
-    def _filter(self):
+    def _on_search_changed(self):
+        """Debounced søk – venter 250ms etter siste tastetrykk før filtrering."""
+        if self._search_after_id is not None:
+            self.after_cancel(self._search_after_id)
+        self._search_after_id = self.after(250, self._do_filter)
+
+    def _do_filter(self):
+        self._search_after_id = None
         term = self._search_var.get().lower()
-        filtered = [
-            c for c in self._customers
-            if term in str(c.get("KNr", ""))
-            or term in str(c.get("Fornavn", "")).lower()
-            or term in str(c.get("Etternavn", "")).lower()
-        ]
-        self._render(filtered)
+        if term:
+            self._filtered_customers = [
+                c for c in self._all_customers
+                if term in str(c.get("KNr", ""))
+                or term in str(c.get("Fornavn", "")).lower()
+                or term in str(c.get("Etternavn", "")).lower()
+            ]
+        else:
+            self._filtered_customers = self._all_customers
+        self._current_page = 0
+        self._refresh_page()
+
+    # ── Paginering ─────────────────────────────────────────────────────
+
+    def _total_pages(self) -> int:
+        return max(1, (len(self._filtered_customers) + PAGE_SIZE - 1) // PAGE_SIZE)
+
+    def _prev_page(self):
+        if self._current_page > 0:
+            self._current_page -= 1
+            self._refresh_page()
+
+    def _next_page(self):
+        if self._current_page < self._total_pages() - 1:
+            self._current_page += 1
+            self._refresh_page()
+
+    def _refresh_page(self):
+        total = self._total_pages()
+        start = self._current_page * PAGE_SIZE
+        end = start + PAGE_SIZE
+        side_customers = self._filtered_customers[start:end]
+
+        self._page_lbl.configure(
+            text=f"Side {self._current_page + 1} av {total}  "
+                 f"({len(self._filtered_customers)} kunder)"
+        )
+        self._prev_btn.configure(state="normal" if self._current_page > 0 else "disabled")
+        self._next_btn.configure(state="normal" if self._current_page < total - 1 else "disabled")
+        self._render(side_customers)
 
     def _render(self, customers: list[dict]):
         for child in self._list_scroll.winfo_children():
@@ -233,13 +309,18 @@ class CustomersView(ctk.CTkFrame):
             self._set_msg(self._add_msg, "Kundenummer må være et heltall.", False)
             return
 
-        ok, msg = add_customer(
-            knr,
-            self._entries["fornavn"].get(),
-            self._entries["etternavn"].get(),
-            self._entries["adresse"].get(),
-            self._entries["postnr"].get().strip(),
-        )
+        try:
+            ok, msg = add_customer(
+                knr,
+                self._entries["fornavn"].get(),
+                self._entries["etternavn"].get(),
+                self._entries["adresse"].get(),
+                self._entries["postnr"].get().strip(),
+            )
+        except Exception as e:
+            self._set_msg(self._add_msg, f"Feil: {e}", False)
+            return
+
         self._set_msg(self._add_msg, msg, ok)
         if ok:
             for e in self._entries.values():
@@ -253,7 +334,12 @@ class CustomersView(ctk.CTkFrame):
             self._set_msg(self._del_msg, "Skriv inn et gyldig kundenummer.", False)
             return
 
-        ok, msg = delete_customer(knr)
+        try:
+            ok, msg = delete_customer(knr)
+        except Exception as e:
+            self._set_msg(self._del_msg, f"Feil: {e}", False)
+            return
+
         self._set_msg(self._del_msg, msg, ok)
         if ok:
             self._del_entry.delete(0, "end")
