@@ -7,3 +7,8 @@ flask>=3.0
 flask-cors>=4.0
 reportlab>=4.0
 requests>=2.31
+uvicorn>=0.29
+
+#For å kunne bruke programmet må du ogsp kjøre linjene under i MYSQL
+#USE varehusdb;
+#ALTER TABLE ordre ADD COLUMN FakturaNr VARCHAR(30) UNIQUE;
